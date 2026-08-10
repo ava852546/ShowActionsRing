@@ -1,0 +1,23 @@
+# Visual Studio
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Build output
+build/
+x64/
+Debug/
+Release/
+
+# Compiler output
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# Misc
+*.log
+.DS_Store
+Thumbs.db
