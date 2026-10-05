@@ -21,3 +21,6 @@ Release/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local repair backups
+/backups/

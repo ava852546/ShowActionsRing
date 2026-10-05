@@ -1,187 +1,132 @@
 # ShowActionsRing
 
-Unofficial Windows utility for triggering the native **Logitech Actions Ring** through the local Logi Options+ agent.
+Unofficial Windows utility that shows the native Logitech Actions Ring through Logi Options+.
 
-> This project is independent and is not affiliated with, endorsed by, or supported by Logitech.
+## Requirements and usage
 
-## What it does
+- Windows 10 or Windows 11 (64-bit).
+- Logi Options+ installed in Program Files, with Actions Ring available and configured.
+- Tested on Windows with Options+ agent **2.8.981479**.
 
-`ShowActionsRing.exe` sends a local IPC request to the running Logi Options+ agent:
+Run `ShowActionsRing.exe`, or assign it to **Launch Application** in G HUB.
+The compiled program needs no Node.js, Python, Go, Nuxt, or separate server.
+
+The optional `ShowActionsRing.py` wrapper delegates to the built executable (or
+`bin\ShowActionsRing.exe` when no build output exists) so it uses the same transport.
+
+On its first launch, it restarts the Options+ **interface** with a local debugging
+endpoint and waits for the interface's existing agent connection to become ready.
+The agent and updater are not restarted, and device settings are not changed.
+Subsequent launches reuse that interface. If Options+ restarts without the debugging
+flag, the next launch restores the connection automatically. Repeated button presses
+while a launch is in progress are ignored.
+
+The normal result is one Actions Ring request followed by exit code 0, only after
+Options+ replies `SUCCESS`. Failures return exit code 1 and show an error dialog.
+`%TEMP%\ShowActionsRing.log` records the latest result without device or account data.
 
 ```text
-SET /radial_menu/show
+ShowActionsRing.exe --check         Check the local interface without showing the ring
+ShowActionsRing.exe --quiet         Show the ring; log errors without a dialog
+ShowActionsRing.exe --check --quiet Check silently (exit code and log indicate status)
 ```
 
-with:
+`--check` does not start or restart Options+ and only checks that its local page is
+available. It does not verify device support or display the ring.
 
-```json
-{
-  "@type": "type.googleapis.com/logi.protocol.radial_menu.ShowMenu"
-}
-```
+## Why the old executable failed
 
-The utility then immediately exits.
+Options+ 2.7 and later on Windows reject direct named-pipe connections from
+non-Logitech clients. The former executable's `/permissions` handshake therefore
+failed with "The pipe has been ended". Sending `/radial_menu/show` directly without
+that handshake also fails on the tested 2.8 installation.
 
-This can be useful when you want to trigger the native Actions Ring from another application, hotkey, macro tool, or a device managed by software such as Logitech G HUB.
-
-## Example
-
-```text
-G502 X button
-      |
-      v
-Logitech G HUB
-      |
-      v
-ShowActionsRing.exe
-      |
-      v
-Logi Options+ agent
-      |
-      v
-Native Actions Ring
-```
-
-## Requirements
-
-- Windows 10 or Windows 11
-- Logi Options+ installed
-- Logi Options+ background agent running
-- Actions Ring available in the installed Options+ environment
-
-The compiled executable does **not** require Python.
-
-## Usage
-
-Run:
+This version uses the Options+ interface's existing `electronNet` bridge:
 
 ```text
 ShowActionsRing.exe
+  -> local DevTools connection to the Options+ interface
+  -> existing electronNet connection to the Options+ agent
+  -> SET /radial_menu/show
+  -> matching SUCCESS response
 ```
 
-Normally there is no window. The process sends one request and exits.
+It does not replace or disconnect the interface's shared agent connection. A single
+message listener is reused, responses are matched by unique message ID, and pending
+requests are removed on completion or timeout.
 
-If the Options+ agent Named Pipe cannot be found or opened, an error dialog is displayed.
+## Local debugging endpoint
 
-### Logitech G HUB
-
-A typical setup is:
-
-1. Put `ShowActionsRing.exe` in a permanent folder.
-2. Open Logitech G HUB.
-3. Select the desired G-series device.
-4. Assign **Launch Application** (or equivalent) to a button.
-5. Select `ShowActionsRing.exe`.
-
-Pressing that button should then ask the running Options+ agent to display the native Actions Ring.
-
-## How it works
-
-The program locates the local Windows Named Pipe whose name begins with:
+The interface runs with:
 
 ```text
-\\.\pipe\logitech_kiros_agent-
+--remote-debugging-address=127.0.0.1 --remote-debugging-port=19222
 ```
 
-It opens the pipe in byte mode and sends the request using the framing expected by the local Options+ agent:
+The endpoint gives **other local programs** control of the Options+ interface while
+it is running. It must not be exposed to the network. This utility checks the port's
+owning process, executable path, Windows session and loopback binding before use;
+it also disables HTTP proxies and redirects. An unrelated or non-loopback listener
+on that port produces an error instead of being reused or stopped.
 
-```text
-LE32(body length)
-BE32(protocol length)
-"json"
-BE32(message length)
-JSON message
-```
-
-The JSON request is:
-
-```json
-{
-  "msg_id": "<unique id>",
-  "verb": "SET",
-  "path": "/radial_menu/show",
-  "payload": {
-    "@type": "type.googleapis.com/logi.protocol.radial_menu.ShowMenu"
-  }
-}
-```
-
-No Logitech executable, configuration database, firmware, or device memory is modified.
+To remove the endpoint, fully quit the Options+ interface and launch Options+
+normally. ShowActionsRing will enable it again the next time it is run. The utility
+does not add startup entries, firewall rules, scheduled tasks, or modify Logitech
+executables, firmware or settings databases.
 
 ## Building
 
-### Requirements
-
-Install Visual Studio Build Tools with the **Desktop development with C++** workload.
-
-Then open:
-
-```text
-x64 Native Tools Command Prompt for VS
-```
-
-and run:
+Use the **x64 Native Tools Command Prompt for Visual Studio** with the Desktop
+development with C++ workload and run:
 
 ```bat
 build.bat
 ```
 
-Output:
-
-```text
-build\ShowActionsRing.exe
-```
-
-Equivalent compiler command:
+Alternatively use a portable Zig compiler (tested with 0.14.1):
 
 ```bat
-cl /std:c++17 /O2 /EHsc /DUNICODE /D_UNICODE src\ShowActionsRing.cpp /link /SUBSYSTEM:WINDOWS /OUT:build\ShowActionsRing.exe
+set "ZIG_EXE=C:\path\to\zig.exe"
+build.bat
 ```
 
-## Repository layout
+Output: `build\ShowActionsRing.exe`. The build uses Windows system libraries only.
+Copy the executable to the permanent path configured in G HUB (for example
+`bin\ShowActionsRing.exe`). Preserve a backup when replacing an older version.
 
-```text
-ShowActionsRing/
-├─ src/
-│  └─ ShowActionsRing.cpp
-├─ .gitignore
-├─ build.bat
-├─ LICENSE
-└─ README.md
+## Tests
+
+From a Visual Studio developer command prompt:
+
+```bat
+cl /nologo /std:c++17 /EHsc /MT tests\JsonTests.cpp /Febuild\JsonTests.exe /Fobuild\JsonTests.obj
+build\JsonTests.exe
+node tests\RelayTests.cjs
 ```
 
-## Security / behavior
+The JSON tests cover nested CDP replies, escaped URLs, Unicode, malformed data and
+depth limits. The relay tests cover startup readiness, response ID matching,
+rejected requests, timeouts, pending-request cleanup and listener reuse.
+Node.js is needed only for the relay tests, not for the executable.
 
-ShowActionsRing:
+## Compatibility and troubleshooting
 
-- communicates only with a local Windows Named Pipe
-- does not connect to the Internet
-- does not inject code into Logitech processes
-- does not patch Logitech binaries
-- does not modify device firmware
-- does not require administrator privileges under normal conditions
-- sends one Actions Ring request and exits
+This project relies on undocumented Options+ interfaces, which future updates can
+change. It cannot add Actions Ring support to an Options+ environment that lacks it.
 
-## Compatibility
+- **Port 19222 in use:** close the program using that port, then retry.
+- **NOT_READY / startup timeout:** open Options+ normally and confirm its interface
+  loads. Then run ShowActionsRing again.
+- **NO_RESPONSE:** the interface is not receiving an agent reply; open Options+ and
+  confirm the device is connected. Do not treat a sent request as success.
+- **UNSUPPORTED_INTERFACE / rejected request:** review compatibility with the
+  installed Options+ version and the latest result log.
 
-This project uses an **undocumented internal Logi Options+ IPC interface**.
+Protocol research: [Options+ 2.7 IPC changes and UI relay](https://github.com/saimanish1/logitech-ipc-protocol/blob/master/optionsplus-2.7-ipc-security.md).
 
-A future Options+ update may change:
-
-- the Named Pipe name
-- the framing format
-- the route
-- the protobuf message type
-- the behavior of the Actions Ring service
-
-If Logitech changes the internal protocol, this utility may need to be updated.
-
-## Disclaimer
-
-Logitech, Logi, Logi Options+, G HUB, Actions Ring, and related product names are trademarks of their respective owners.
-
-This project is an independent interoperability and research utility and is not affiliated with Logitech.
+This independent project is not affiliated with or endorsed by Logitech. Logitech,
+Logi Options+, G HUB and Actions Ring are trademarks of their respective owners.
 
 ## License
 
-MIT
+MIT. See LICENSE.
